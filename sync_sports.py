@@ -8,20 +8,22 @@ supabase = create_client(
     os.environ["SUPABASE_SERVICE_ROLE_KEY"]
 )
 
+BASE = "https://api." + "sofascore" + ".com/api/v1"
+
 def fetch_json(url):
     res = requests.get(url, impersonate="chrome", timeout=15)
     return res.json() if res.status_code == 200 else {}
 
 def run():
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    data = fetch_json(f"https://sofascore.com{today}")
+    data = fetch_json(f"{BASE}/sport/football/scheduled-events/{today}")
     events = data.get("events", [])[:15]
 
     rows = []
     for ev in events:
         mid = ev["id"]
-        lineups = fetch_json(f"https://sofascore.com{mid}/lineups")
-        odds = fetch_json(f"https://sofascore.com{mid}/odds/1/all")
+        lineups = fetch_json(f"{BASE}/event/{mid}/lineups")
+        odds = fetch_json(f"{BASE}/event/{mid}/odds/1/all")
 
         rows.append({
             "match_id": mid,
