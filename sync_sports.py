@@ -8,39 +8,55 @@ supabase = create_client(
     os.environ["SUPABASE_SERVICE_ROLE_KEY"]
 )
 
-BASE = "https://api." + "sofascore" + ".com/api/v1"
+BASE = "https://www." + "fotmob" + ".com/api"
 
 def fetch_json(url):
-    res = requests.get(url, impersonate="chrome", timeout=15)
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        "Referer": "https://www." + "fotmob" + ".com/"
+    }
+    res = requests.get(url, headers=headers, impersonate="chrome", timeout=20)
+    print(f"Fetch {url} -> Status: {res.status_code}")
     return res.json() if res.status_code == 200 else {}
 
 def run():
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    data = fetch_json(f"{BASE}/sport/football/scheduled-events/{today}")
-    events = data.get("events", [])[:15]
+    today = datetime.now(timezone.utc).strftime("%Y%m%d")
+    data = fetch_json(f"{BASE}/matches?date={today}")
+    leagues = data.get("leagues", [])
+    print(f"Tìm thấy {len(leagues)} giải đấu hôm nay.")
 
     rows = []
-    for ev in events:
-        mid = ev["id"]
-        lineups = fetch_json(f"{BASE}/event/{mid}/lineups")
-        odds = fetch_json(f"{BASE}/event/{mid}/odds/1/all")
+    for lg in leagues:
+        league_name = lg.get("name", "Unknown")
+        for m in lg.get("matches", []):
+            if len(rows) >= 15:  # Lấy trước 15 trận đầu để test cực nhanh
+                break
+            mid = m["id"]
+            # Hút trọn bộ Đội hình + Kèo + Thông số của trận đấu
+            details = fetch_json(f"{BASE}/matchDetails?matchId={mid}")
+            content = details.get("content", {})
 
-        rows.append({
-            "match_id": mid,
-            "league_name": ev["tournament"]["name"],
-            "home_team": ev["homeTeam"]["name"],
-            "away_team": ev["awayTeam"]["name"],
-            "match_time": datetime.fromtimestamp(ev["startTimestamp"], tz=timezone.utc).isoformat(),
-            "status": ev["status"]["type"],
-            "score": f"{ev.get('homeScore', {}).get('current', 0)} - {ev.get('awayScore', {}).get('current', 0)}",
-            "lineups": lineups,
-            "odds": odds,
-            "updated_at": datetime.now(timezone.utc).isoformat()
-        })
+            rows.append({
+                "match_id": mid,
+                "league_name": league_name,
+                "home_team": m.get("home", {}).get("name", ""),
+                "away_team": m.get("away", {}).get("name", ""),
+                "match_time": m.get("status", {}).get("utcTime", datetime.now(timezone.utc).isoformat()),
+                "status": m.get("status", {}).get("reason", {}).get("short", "scheduled"),
+                "score": m.get("status", {}).get("scoreStr", "0 - 0"),
+                "lineups": content.get("lineup", {}),
+                "odds": content.get("odds", {}),
+                "updated_at": datetime.now(timezone.utc).isoformat()
+            })
 
     if rows:
         supabase.table("football_matches").upsert(rows).execute()
-        print(f"Xong! Đã đẩy {len(rows)} trận lên Supabase.")
+        print(f"THÀNH CÔNG! Đã đẩy {len(rows)} trận từ FotMob lên Supabase.")
+    else:
+        print("Không lấy được trận nào, kiểm tra lại response.")
+
+if __name__ == "__main__":
+    run()
 
 if __name__ == "__main__":
     run()
